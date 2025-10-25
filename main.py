@@ -13,6 +13,8 @@ import sys
 check_path = ['./AGST_data/','./AGST_data/output/','./AGST_data/output/audio/','./AGST_data/output/lyrics/','./AGST_data/output/ASR/']
 language_code_list = {'中文':'ZH','日文':'JA','韩文':'KO','英文':'EN','法文':'FR','德文':'DE','俄文':'RU','意大利语':'IT'}
 remove_list = ["繁体中文","繁体中文-方言"]
+luo_xiaohei_remove_list = ["日语(猫形态)","中文-普通话(猫形态)"]
+luo_xiaohei_url_check_list = ['部署1','部署2','作战中1','作战中2','作战中3','作战中4','选中干员1','选中干员2','戳一下','行动开始','信赖触摸']
 print("欢迎使用Arknights_GPT-SOVITS_Tool,正在加载模型中......")
 model = whisper.load_model("large-v3") 
 
@@ -48,18 +50,22 @@ async def get_operator_voice_url(session,operator_name,operator_name2,lan,lan1,l
         return 
     divs = html.xpath("//div[@class='voice-data-item']")
     urls =[f"https://torappu.prts.wiki/assets/audio/{lan1}/{i.attrib['data-voice-filename'].lower()}?filename={operator_name}_{l}_{i.attrib['data-title']}.wav" for i in divs]
+    if operator_name == "罗小黑":
+        urls = [i.replace("voice_cn/char_4067_lolxh__1","voice_cn/char_4067_lolxh") if i.split('=')[1].split('_')[2].split('.')[0] in luo_xiaohei_url_check_list else i for i in urls]
     return urls
 
 async def voice_download(session,operator_name2,url,lan):
-    async with session.get(url) as response:
-        save_path = f'./AGST_data/output/audio/{operator_name2}/{lan}/{urllib.parse.unquote(url.split("=")[1])}'
-        if not os.path.exists(save_path):
-            with open(save_path, 'wb') as f:
-                while True:
-                    chunk = await response.content.read(1024)
-                    if not chunk:
-                        break
-                    f.write(chunk)
+    filename = urllib.parse.unquote(url.split("=")[1])
+    save_path = f'./AGST_data/output/audio/{operator_name2}/{lan}/{filename}'
+    if not os.path.exists(save_path) or os.path.getsize(save_path) == 0:
+        async with session.get(url) as response:
+                print(f"Downloading {filename}({url})")
+                with open(save_path, 'wb') as f:
+                    while True:
+                        chunk = await response.content.read(1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
 
 async def download_voice(session,operator_name,operator_name2,lan,lan1,l):
     urls = await get_operator_voice_url(session,operator_name,operator_name2,lan,lan1,l)
@@ -71,12 +77,8 @@ async def download_voice(session,operator_name,operator_name2,lan,lan1,l):
 
 def check_operator():
     name = input("请输入干员名字：")
-    if name == "泰拉大陆调查团":
-        print("你不会想训练猫的模型吧？Owo,回去重输！愤怒喵！")
-        image = cv2.imread('./resources/img/Cat.png')
-        cv2.imshow('Image', image)
-        cv2.waitKey(0)
-        cv2.destroyAllWindows()
+    if name == "泰拉大陆调查团" or name == "Miss.Christine":
+        print("你不会想训练猫的模型吧？")
         check_operator()
     else:
         return name
@@ -90,6 +92,7 @@ async def check_promotion(session,operator_name):
     res.append(operator_name)
     return res
 
+
 async def get_selectable_languages(session,operator_name):
     response = await get(session,f'https://prts.wiki/w/{operator_name}/语音记录')
     html = etree.HTML(response,etree.HTMLParser())
@@ -102,10 +105,15 @@ async def get_selectable_languages(session,operator_name):
     lans = [i.attrib['data-kind-name'] for i in divs]
     lyr_lans = list(set(lans))
     [lyr_lans.remove(i) for i in lyr_lans if i.split('(')[0] == "繁体中文" or i.split('-')[0]  == "繁体中文"]
+    check_lans_list = [i[0] for i in lyr_lans]
+    [lyr_lans.remove(i) for i in lyr_lans if i[0] not in check_lans_list]
     lyr_lans.sort()
+    if operator_name == "罗小黑":
+        {audio_lans.pop(i) for i in luo_xiaohei_remove_list}
     audio_lan = sorted(audio_lans)
     audio_lans = {i : audio_lans.get(i) for i in audio_lan}
     lyr_audio_lans = {operator_name:dict(zip(lyr_lans,audio_lans.values()))}
+    print(lyr_audio_lans)
     return lyr_audio_lans
 
 def replace_dict_key(dict_obj,old_key,new_key):
